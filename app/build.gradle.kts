@@ -8,16 +8,26 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.example.floatingball"
+        applicationId = "com.nexalean.chiku"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = file("release.jks")
+            storePassword = "password123"
+            keyAlias = "chiku"
+            keyPassword = "password123"
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
         }
     }
 
