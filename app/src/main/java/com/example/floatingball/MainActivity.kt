@@ -1,6 +1,8 @@
 package com.example.floatingball
 
+import android.Manifest
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
@@ -9,19 +11,22 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Simple, clean UI without complex XML
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(48, 80, 48, 48)
         }
 
+        val savedKey = getSharedPreferences("prefs", MODE_PRIVATE).getString("gemini_key", "").orEmpty()
         val apiKeyInput = EditText(this).apply {
             hint = "Paste Gemini API Key (AIza...)"
+            setText(savedKey)
         }
 
         val btnOverlay = Button(this).apply {
@@ -42,8 +47,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val btnMic = Button(this).apply {
+            text = "3. Allow Microphone Permission"
+            setOnClickListener {
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO)
+                    != PackageManager.PERMISSION_GRANTED
+                ) {
+                    ActivityCompat.requestPermissions(this@MainActivity, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+                } else {
+                    Toast.makeText(this@MainActivity, "Mic permission already granted!", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+
         val btnStart = Button(this).apply {
-            text = "3. Start Floating Ball"
+            text = "4. Start Floating Ball"
             setOnClickListener {
                 val key = apiKeyInput.text.toString().trim()
                 getSharedPreferences("prefs", MODE_PRIVATE)
@@ -61,6 +79,7 @@ class MainActivity : AppCompatActivity() {
         layout.addView(apiKeyInput)
         layout.addView(btnOverlay)
         layout.addView(btnAccessibility)
+        layout.addView(btnMic)
         layout.addView(btnStart)
         setContentView(layout)
     }

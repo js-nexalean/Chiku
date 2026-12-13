@@ -9,6 +9,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
@@ -31,6 +32,7 @@ class FloatingBallService : Service() {
     private lateinit var container: LinearLayout
     private lateinit var ballView: TextView
     private lateinit var menuLayout: LinearLayout
+    private lateinit var statusLine: TextView
     private lateinit var params: WindowManager.LayoutParams
 
     private val handler = Handler(Looper.getMainLooper())
@@ -69,7 +71,6 @@ class FloatingBallService : Service() {
             gravity = Gravity.END
         }
 
-        // Round Floating Ball with gradient & crisp white border
         val ballBg = GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             intArrayOf(Color.parseColor("#6366F1"), Color.parseColor("#7C3AED"))
@@ -89,9 +90,8 @@ class FloatingBallService : Service() {
             layoutParams = LinearLayout.LayoutParams(size, size)
         }
 
-        // Sleek rounded dark menu card
         val menuBg = GradientDrawable().apply {
-            setColor(Color.parseColor("#F20F172A"))
+            setColor(Color.parseColor("#F50F172A"))
             cornerRadius = dp(18).toFloat()
             setStroke(dp(1), Color.parseColor("#475569"))
         }
@@ -101,10 +101,17 @@ class FloatingBallService : Service() {
             visibility = View.GONE
             background = menuBg
             setPadding(dp(12), dp(12), dp(12), dp(12))
-            layoutParams = LinearLayout.LayoutParams(dp(220), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            layoutParams = LinearLayout.LayoutParams(dp(230), LinearLayout.LayoutParams.WRAP_CONTENT).apply {
                 topMargin = dp(8)
             }
         }
+
+        statusLine = TextView(this).apply {
+            textSize = 11f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(dp(4), 0, dp(4), dp(8))
+        }
+        menuLayout.addView(statusLine)
 
         menuLayout.addView(makeMenuButton("🎙️ Mic → Formal EN", "#334155") { startVoiceToFormal() })
         menuLayout.addView(makeMenuButton("✨ Polish: Formal", "#312E81") { polishCurrentBox("formal") })
@@ -120,6 +127,13 @@ class FloatingBallService : Service() {
         setupDragAndTap()
         windowManager.addView(container, params)
         resetAutoHide()
+    }
+
+    private fun refreshStatusLine() {
+        val accOk = ScreenReaderService.instance != null
+        val keyOk = getSharedPreferences("prefs", MODE_PRIVATE).getString("gemini_key", "").orEmpty().isNotBlank()
+        statusLine.text = "Reader: ${if (accOk) "ON ✓" else "OFF ✗"}  •  AI Key: ${if (keyOk) "OK ✓" else "Missing ✗"}"
+        statusLine.setTextColor(if (accOk && keyOk) Color.parseColor("#34D399") else Color.parseColor("#FBBF24"))
     }
 
     private fun makeMenuButton(label: String, hexBg: String, onClick: () -> Unit): TextView {
@@ -151,6 +165,7 @@ class FloatingBallService : Service() {
         var initX = 0; var initY = 0
         var touchX = 0f; var touchY = 0f
         var moved = false
+        val tapSlop = dp(12)
 
         ballView.setOnTouchListener { _, event ->
             when (event.action) {
@@ -165,22 +180,27 @@ class FloatingBallService : Service() {
                 MotionEvent.ACTION_MOVE -> {
                     val dx = (event.rawX - touchX).toInt()
                     val dy = (event.rawY - touchY).toInt()
-                    if (kotlin.math.abs(dx) > 10 || kotlin.math.abs(dy) > 10) moved = true
-                    params.x = initX + dx
-                    params.y = initY + dy
-                    windowManager.updateViewLayout(container, params)
+                    if (kotlin.math.abs(dx) > tapSlop || kotlin.math.abs(dy) > tapSlop) {
+                        moved = true
+                    }
+                    if (moved) {
+                        params.x = initX + dx
+                        params.y = initY + dy
+                        windowManager.updateViewLayout(container, params)
+                    }
                     true
                 }
                 MotionEvent.ACTION_UP -> {
                     if (!moved) {
                         val opening = menuLayout.visibility != View.VISIBLE
-                        menuLayout.visibility = if (opening) View.VISIBLE else View.GONE
                         if (opening) {
+                            refreshStatusLine()
                             val screenWidth = resources.displayMetrics.widthPixels
                             if (params.x < dp(12)) params.x = dp(12)
-                            if (params.x > screenWidth - dp(230)) params.x = screenWidth - dp(230)
+                            if (params.x > screenWidth - dp(240)) params.x = screenWidth - dp(240)
                             windowManager.updateViewLayout(container, params)
                         }
+                        menuLayout.visibility = if (opening) View.VISIBLE else View.GONE
                     }
                     resetAutoHide()
                     true
@@ -237,7 +257,8 @@ class FloatingBallService : Service() {
     private fun polishCurrentBox(mode: String) {
         val reader = ScreenReaderService.instance
         if (reader == null) {
-            Toast.makeText(this, "Accessibility permission ON karein (Step 2)!", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Accessibility OFF hai! Settings mein jakar ON karein.", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
         val currentText = reader.getActiveInputText()
@@ -258,7 +279,8 @@ class FloatingBallService : Service() {
     private fun replyToLastMessage() {
         val reader = ScreenReaderService.instance
         if (reader == null) {
-            Toast.makeText(this, "Accessibility permission ON karein (Step 2)!", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Accessibility OFF hai! Settings mein jakar ON karein.", Toast.LENGTH_LONG).show()
+            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             return
         }
         val lastMsg = reader.getLastIncomingMessage()
