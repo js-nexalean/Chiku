@@ -14,6 +14,7 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -65,7 +66,9 @@ class FloatingBallService : Service() {
     private lateinit var ballParams: WindowManager.LayoutParams
     private var menu: LinearLayout? = null
     private var closeBtn: TextView? = null
-    private var resultCard: LinearLayout? = null
+    private var inlineCard: TextView? = null
+    private var inlinePkg = ""
+    private var inlineToken = 0
     private lateinit var closeParams: WindowManager.LayoutParams
 
     private var xAnim: ValueAnimator? = null
@@ -113,6 +116,7 @@ class FloatingBallService : Service() {
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
+        ScreenReaderService.onScreenChanged = { pkg, scrolled -> onScreenChanged(pkg, scrolled) }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -176,7 +180,8 @@ class FloatingBallService : Service() {
         speechRecognizer?.destroy()
         hideClose()
         dismissMenu()
-        dismissResult()
+        dismissInline()
+        ScreenReaderService.onScreenChanged = null
         ball?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         ball = null
     }
@@ -602,106 +607,80 @@ class FloatingBallService : Service() {
         menu = null
     }
 
-    // ---------------------------------------------------------------- result card (translation)
+    // ---------------------------------------------------------------- inline translation (drawn on the message itself)
 
-    private fun showResult(title: String, message: String) {
-        dismissResult()
+    private fun showInlineLoading(hit: TextHit) {
+        dismissInline()
         val sw = screenW()
         val sh = screenH()
-        val w = minOf(sw - dp(24), dp(360))
-
-        val card = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F50F172A"))
-                cornerRadius = dp(16).toFloat()
-                setStroke(dp(1), Color.parseColor("#475569"))
-            }
-            setPadding(dp(14), dp(6), dp(10), dp(12))
-        }
-        val head = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        head.addView(TextView(this).apply {
-            this.text = title
-            textSize = 11f
-            setTextColor(Color.parseColor("#94A3B8"))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        head.addView(iconButton("✕", "#FCA5A5") { dismissResult() })
-        card.addView(head)
-
-        val body = TextView(this).apply {
-            this.text = message
-            textSize = 15f
+        val w = minOf(maxOf(hit.bounds.width(), dp(160)), sw - dp(16))
+        val tv = TextView(this).apply {
+            text = "✨ Translating…"
+            textSize = 14f
             setTextColor(Color.WHITE)
-            setLineSpacing(0f, 1.15f)
-            setPadding(0, dp(2), dp(4), dp(8))
-        }
-        body.measure(
-            View.MeasureSpec.makeMeasureSpec(w - dp(24), View.MeasureSpec.AT_MOST),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        val maxH = dp(240)
-        if (body.measuredHeight > maxH) {
-            card.addView(ScrollView(this).apply {
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, maxH)
-                addView(body)
-            })
-        } else {
-            card.addView(body)
-        }
-        card.addView(TextView(this).apply {
-            this.text = "Copy"
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
+            setLineSpacing(0f, 1.1f)
+            maxHeight = (sh - hit.bounds.top - dp(48)).coerceAtLeast(dp(80))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#4338CA"))
-                cornerRadius = dp(10).toFloat()
+                setColor(Color.parseColor("#F2111827"))
+                cornerRadius = dp(12).toFloat()
+                setStroke(dp(1), Color.parseColor("#806366F1"))
             }
-            setPadding(dp(12), dp(8), dp(12), dp(8))
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
-            )
-            setOnClickListener {
-                val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("Chiku AI", message))
-                toast("Copied")
-            }
-        })
-
-        card.setOnTouchListener { _, e ->
-            if (e.action == MotionEvent.ACTION_OUTSIDE) dismissResult()
-            false
+            setPadding(dp(10), dp(7), dp(10), dp(7))
+            alpha = 0f
         }
-        card.measure(
-            View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        val h = card.measuredHeight
         val p = WindowManager.LayoutParams(
             w, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            overlayFlags or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH,
+            overlayFlags,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = (sw - w) / 2
-            y = (sh - h - dp(120)).coerceAtLeast(dp(40))
+            x = hit.bounds.left.coerceIn(dp(8), sw - w - dp(8))
+            y = hit.bounds.top.coerceIn(0, sh - dp(80))
         }
         try {
-            wm.addView(card, p)
-            resultCard = card
+            wm.addView(tv, p)
+            tv.animate().alpha(1f).setDuration(150).start()
+            inlineCard = tv
+            inlinePkg = hit.pkg
         } catch (e: Exception) {
-            toast("Could not show result: ${e.message}", true)
+            toast("Could not show translation: ${e.message}", true)
         }
     }
 
-    private fun dismissResult() {
-        resultCard?.let { try { wm.removeView(it) } catch (_: Exception) {} }
-        resultCard = null
+    private fun fillInline(result: String) {
+        val tv = inlineCard ?: return
+        tv.text = result
+        tv.setOnClickListener { dismissInline() }
+        tv.setOnLongClickListener {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            cm.setPrimaryClip(ClipData.newPlainText("Chiku AI", result))
+            toast("Copied")
+            true
+        }
+    }
+
+    private fun dismissInline() {
+        inlineCard?.let { try { wm.removeView(it) } catch (_: Exception) {} }
+        inlineCard = null
+        inlinePkg = ""
+    }
+
+    private fun isIme(pkg: String): Boolean = try {
+        (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+            .enabledInputMethodList.any { it.packageName == pkg }
+    } catch (_: Exception) {
+        false
+    }
+
+    /** Scrolling the chat or switching apps removes the translation so it never floats over the wrong text. */
+    private fun onScreenChanged(pkg: String, scrolled: Boolean) {
+        if (inlineCard == null) return
+        if (scrolled) {
+            if (pkg == inlinePkg) dismissInline()
+        } else if (pkg != inlinePkg && !isIme(pkg)) {
+            dismissInline()
+        }
     }
 
     // ---------------------------------------------------------------- actions
@@ -815,23 +794,21 @@ class FloatingBallService : Service() {
         ) { pasteResult(it) }
     }
 
-    /** Ball dropped on a message: detect its language and translate to the user's native language. */
+    /** Ball dropped on a message: translate it and show the result right on that message. */
     private fun translateAt(x: Int, y: Int) {
         val reader = requireReader() ?: return
-        val text = reader.getTextAt(x, y)
-        if (text.isBlank()) {
+        val hit = reader.getTextAt(x, y)
+        if (hit == null) {
             toast("No text under the ball. Drop it right on a message.")
             return
         }
-        val native = Languages.native(this)
-        val prompt = if (native.equals("English", true))
-            "Detect the language of the following message and translate it into natural English. " +
-                "If it is already English, return it unchanged. Return ONLY the translation, no explanations:\n" + text
-        else
-            "Detect the language of the following message and translate it into natural $native. " +
-                "If it is already in $native, translate it into English instead. " +
-                "Return ONLY the translation, no explanations:\n" + text
-        runAi(prompt) { showResult("Translation", it) }
+        showInlineLoading(hit)
+        val token = ++inlineToken
+        runAi(
+            Languages.translatePrompt(Languages.native(this), hit.text),
+            quiet = true,
+            onError = { dismissInline() }
+        ) { if (token == inlineToken) fillInline(it) }
     }
 
     private fun pasteResult(result: String) {
@@ -843,8 +820,13 @@ class FloatingBallService : Service() {
         }
     }
 
-    private fun runAi(prompt: String, onResult: (String) -> Unit) {
-        toast("✨ Working...")
+    private fun runAi(
+        prompt: String,
+        quiet: Boolean = false,
+        onError: (() -> Unit)? = null,
+        onResult: (String) -> Unit
+    ) {
+        if (!quiet) toast("✨ Working...")
         scope.launch {
             try {
                 val result = withContext(Dispatchers.IO) { GeminiClient.generate(applicationContext, prompt) }
@@ -852,6 +834,7 @@ class FloatingBallService : Service() {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                onError?.invoke()
                 toast("Error: ${e.message}", true)
             }
         }

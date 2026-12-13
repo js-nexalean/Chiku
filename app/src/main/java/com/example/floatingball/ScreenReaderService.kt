@@ -11,11 +11,18 @@ import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 
+/** Text found under a screen point, plus where it sits on screen (for drawing the translation in place). */
+class TextHit(val text: String, val bounds: Rect, val pkg: String)
+
 class ScreenReaderService : AccessibilityService() {
 
     companion object {
         @Volatile
         var instance: ScreenReaderService? = null
+
+        /** Called on the main thread: (package, scrolled). Used to remove the inline translation. */
+        @Volatile
+        var onScreenChanged: ((String, Boolean) -> Unit)? = null
     }
 
     private class Line(val text: String, val mine: Boolean)
@@ -33,6 +40,10 @@ class ScreenReaderService : AccessibilityService() {
         event ?: return
         if (event.packageName?.toString() == packageName) return
         when (event.eventType) {
+            AccessibilityEvent.TYPE_VIEW_SCROLLED ->
+                onScreenChanged?.invoke(event.packageName?.toString().orEmpty(), true)
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ->
+                onScreenChanged?.invoke(event.packageName?.toString().orEmpty(), false)
             AccessibilityEvent.TYPE_VIEW_FOCUSED,
             AccessibilityEvent.TYPE_VIEW_CLICKED,
             AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED,
@@ -191,10 +202,13 @@ class ScreenReaderService : AccessibilityService() {
         for (i in 0 until node.childCount) collectLines(node.getChild(i), out, sw, depth + 1)
     }
 
-    /** Text of the smallest element under the screen point (x, y). Used for drop-to-translate. */
-    fun getTextAt(x: Int, y: Int): String {
-        var best: String? = null
+    /** Smallest text element under the screen point (x, y), with its on-screen bounds. Used for drop-to-translate. */
+    fun getTextAt(x: Int, y: Int): TextHit? {
+        var bestText: String? = null
+        var bestRect: Rect? = null
+        var bestPkg = ""
         var bestArea = Long.MAX_VALUE
+        var curPkg = ""
         val r = Rect()
 
         fun visit(node: AccessibilityNodeInfo?, depth: Int) {
@@ -209,15 +223,22 @@ class ScreenReaderService : AccessibilityService() {
                     val a = r.width().toLong() * r.height().toLong()
                     if (a in 1 until bestArea) {
                         bestArea = a
-                        best = t
+                        bestText = t
+                        bestRect = Rect(r)
+                        bestPkg = curPkg
                     }
                 }
             }
             for (i in 0 until node.childCount) visit(node.getChild(i), depth + 1)
         }
 
-        for (root in candidateRoots()) visit(root, 0)
-        return best?.take(3000).orEmpty()
+        for (root in candidateRoots()) {
+            curPkg = root.packageName?.toString().orEmpty()
+            visit(root, 0)
+        }
+        val t = bestText ?: return null
+        val b = bestRect ?: return null
+        return TextHit(t.take(3000), b, bestPkg)
     }
 
     private val timeRegex = Regex("^\\d{1,2}[:.]\\d{2}(\\s?[ap]\\.?m\\.?)?$", RegexOption.IGNORE_CASE)

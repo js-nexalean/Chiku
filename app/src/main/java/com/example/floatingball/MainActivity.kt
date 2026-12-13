@@ -1,127 +1,180 @@
 package com.example.floatingball
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
-import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var statusView: TextView
+    // ---- palette
+    private val cBg = Color.parseColor("#0B1020")
+    private val cCard = Color.parseColor("#141B2E")
+    private val cLine = Color.parseColor("#232C45")
+    private val cText = Color.parseColor("#F1F5F9")
+    private val cSub = Color.parseColor("#94A3B8")
+    private val cOk = Color.parseColor("#34D399")
+    private val cWarn = Color.parseColor("#FBBF24")
+    private val cAccent1 = Color.parseColor("#6366F1")
+    private val cAccent2 = Color.parseColor("#8B5CF6")
+
+    private enum class Step { OVERLAY, RUNTIME, ACCESS }
+
     private val reqPermissions = 101
+    private val handler = Handler(Looper.getMainLooper())
+    private val wizardRun = Runnable { continueWizard() }
+    private lateinit var dynamic: LinearLayout
+
+    private var wizard = false
+    private var lastStep: Step? = null
+    private var askedRuntime = false
+    private var askingRuntime = false
+
+    private val prefs by lazy { getSharedPreferences("prefs", MODE_PRIVATE) }
+
+    // ---------------------------------------------------------------- small UI helpers
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
+    private fun bg(color: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+        if (stroke != null) setStroke(dp(1), stroke)
+    }
+
+    private fun label(text: String, size: Float, color: Int, bold: Boolean = false) = TextView(this).apply {
+        this.text = text
+        textSize = size
+        setTextColor(color)
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+    }
+
+    private fun lp(top: Int = 0) = LinearLayout.LayoutParams(
+        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+    ).apply { topMargin = dp(top) }
+
+    private fun ripple(v: View, radius: Int) {
+        v.foreground = RippleDrawable(
+            ColorStateList.valueOf(Color.parseColor("#33FFFFFF")), null,
+            GradientDrawable().apply { setColor(Color.WHITE); cornerRadius = dp(radius).toFloat() }
+        )
+        v.isClickable = true
+    }
+
+    private fun pill(text: String, fg: Int, bgColor: Int) = label(text, 10f, fg, true).apply {
+        background = bg(bgColor, 20)
+        setPadding(dp(10), dp(4), dp(10), dp(4))
+    }
+
+    private fun primaryButton(text: String, onClick: () -> Unit) = label(text, 16f, Color.WHITE, true).apply {
+        gravity = Gravity.CENTER
+        background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(cAccent1, cAccent2)
+        ).apply { cornerRadius = dp(16).toFloat() }
+        setPadding(dp(16), dp(16), dp(16), dp(16))
+        layoutParams = lp(14)
+        ripple(this, 16)
+        setOnClickListener { onClick() }
+    }
+
+    private fun ghostButton(text: String, onClick: () -> Unit) = label(text, 15f, cText, true).apply {
+        gravity = Gravity.CENTER
+        background = bg(Color.TRANSPARENT, 16, cSub)
+        setPadding(dp(16), dp(14), dp(16), dp(14))
+        layoutParams = lp(14)
+        ripple(this, 16)
+        setOnClickListener { onClick() }
+    }
+
+    private fun link(text: String, onClick: () -> Unit) = label(text, 12f, Color.parseColor("#A5B4FC")).apply {
+        setPadding(0, dp(8), dp(16), 0)
+        setOnClickListener { onClick() }
+    }
+
+    // ---------------------------------------------------------------- lifecycle
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = cBg
+        window.navigationBarColor = cBg
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
 
-        val layout = LinearLayout(this).apply {
+        val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(40), dp(20), dp(32))
+            setPadding(dp(18), dp(20), dp(18), dp(32))
         }
 
-        layout.addView(TextView(this).apply {
-            text = "✨ Chiku AI"
-            textSize = 26f
-        })
-        layout.addView(TextView(this).apply {
-            text = "Your AI typing assistant. Polish text, translate any message and write replies, right from a floating ball."
-            textSize = 13f
-            setPadding(0, dp(4), 0, dp(8))
-        })
-
-        statusView = TextView(this).apply {
-            textSize = 14f
-            setPadding(0, dp(8), 0, dp(12))
+        // Hero
+        val hero = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#4F46E5"), Color.parseColor("#7C3AED"), Color.parseColor("#C026D3"))
+            ).apply { cornerRadius = dp(28).toFloat() }
+            setPadding(dp(22), dp(24), dp(22), dp(24))
         }
-        layout.addView(statusView)
+        hero.addView(label("✨", 26f, Color.WHITE).apply {
+            gravity = Gravity.CENTER
+            background = bg(Color.parseColor("#33FFFFFF"), 18)
+            layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
+        })
+        hero.addView(label("Chiku AI", 30f, Color.WHITE, true).apply { setPadding(0, dp(14), 0, 0) })
+        hero.addView(label(
+            "Type smarter. Read any language.\nAll from one floating ball.",
+            14f, Color.parseColor("#E0E7FF")
+        ).apply { setPadding(0, dp(4), 0, 0); setLineSpacing(0f, 1.15f) })
+        root.addView(hero)
 
-        layout.addView(TextView(this).apply {
-            text = "Your native language"
-            textSize = 13f
-        })
-        val names = Languages.list.map { it.first }
-        val spinner = Spinner(this).apply {
-            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, names)
-            setSelection(names.indexOf(Languages.native(this@MainActivity)).coerceAtLeast(0))
-            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                    Languages.setNative(this@MainActivity, names[pos])
-                }
-                override fun onNothingSelected(p: AdapterView<*>?) {}
-            }
-        }
-        layout.addView(spinner)
-        layout.addView(TextView(this).apply {
-            text = "Messages you drop the ball on are translated into this language. Replies and polish adapt automatically."
-            textSize = 11f
-            setPadding(0, dp(2), 0, dp(12))
-        })
+        dynamic = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(dynamic)
 
-        layout.addView(button("1. Allow floating ball (overlay)") {
-            startActivity(
-                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
-            )
+        setContentView(ScrollView(this).apply {
+            setBackgroundColor(cBg)
+            isVerticalScrollBarEnabled = false
+            addView(root)
         })
-        layout.addView(button("2. Turn on \"Chiku AI Reader\" (Accessibility)") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        })
-        layout.addView(TextView(this).apply {
-            textSize = 11f
-            text = "If the option is greyed out: open App info below, tap ⋮ (top right) → \"Allow restricted settings\", then try again."
-        })
-        layout.addView(button("App info (Allow restricted settings)") {
-            startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
-            )
-        })
-        layout.addView(button("3. Start floating ball") { onStartClicked() })
-        layout.addView(button("Stop floating ball") {
-            startService(Intent(this, FloatingBallService::class.java).setAction(FloatingBallService.ACTION_STOP))
-            statusView.postDelayed({ refreshStatus() }, 500)
-        })
-
-        layout.addView(TextView(this).apply {
-            text = "How to use\n" +
-                "• Tap the ball: Polish, Translate, Voice and Smart Reply.\n" +
-                "• Drag the ball onto any message or email and drop it: instant translation.\n" +
-                "• Drag the ball to the bottom and drop it on ✕ to close."
-            textSize = 12f
-            setPadding(0, dp(16), 0, 0)
-        })
-
-        setContentView(ScrollView(this).apply { addView(layout) })
     }
 
     override fun onResume() {
         super.onResume()
-        refreshStatus()
+        render()
+        if (wizard && !askingRuntime) scheduleWizard()
     }
 
-    private fun button(label: String, onClick: () -> Unit): Button = Button(this).apply {
-        text = label
-        isAllCaps = false
-        layoutParams = LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        )
-        setOnClickListener { onClick() }
+    override fun onDestroy() {
+        super.onDestroy()
+        handler.removeCallbacksAndMessages(null)
     }
+
+    // ---------------------------------------------------------------- permission state
+
+    private fun overlayOn() = Settings.canDrawOverlays(this)
 
     private fun micGranted() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
@@ -136,28 +189,106 @@ class MainActivity : AppCompatActivity() {
         return enabled.split(':').any { it.contains(packageName) && it.contains("ScreenReaderService") }
     }
 
-    private fun refreshStatus() {
-        fun mark(ok: Boolean) = if (ok) "✓" else "✗"
-        statusView.text =
-            "${mark(Settings.canDrawOverlays(this))} Overlay permission\n" +
-                "${mark(accessibilityOn())} Accessibility reader\n" +
-                "${mark(micGranted())} Microphone permission\n" +
-                "${mark(FloatingBallService.isRunning)} Floating ball running"
+    private fun accessSkipped() = prefs.getBoolean("skip_access", false)
+
+    private fun nextStep(): Step? = when {
+        !overlayOn() -> Step.OVERLAY
+        !askedRuntime && (!micGranted() || !notifGranted()) -> Step.RUNTIME
+        !accessibilityOn() && !accessSkipped() -> Step.ACCESS
+        else -> null
     }
 
-    private fun onStartClicked() {
-        if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Step 1 first: allow the floating ball permission", Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+    // ---------------------------------------------------------------- guided setup (one permission after another)
+
+    private fun scheduleWizard(delay: Long = 300) {
+        handler.removeCallbacks(wizardRun)
+        handler.postDelayed(wizardRun, delay)
+    }
+
+    private fun continueWizard() {
+        if (!wizard) return
+        val step = nextStep()
+        if (step == null) {
+            wizard = false
+            lastStep = null
+            finishSetup()
             return
         }
-        val need = mutableListOf<String>()
-        if (!micGranted()) need.add(Manifest.permission.RECORD_AUDIO)
-        if (!notifGranted()) need.add(Manifest.permission.POST_NOTIFICATIONS)
-        if (need.isNotEmpty()) {
-            ActivityCompat.requestPermissions(this, need.toTypedArray(), reqPermissions)
-        } else {
-            startBall()
+        if (step == lastStep) {
+            // User came back without completing this step: stop instead of nagging in a loop.
+            wizard = false
+            lastStep = null
+            render()
+            Toast.makeText(this, "Setup paused. Tap \"Continue setup\" when ready.", Toast.LENGTH_LONG).show()
+            return
+        }
+        lastStep = step
+        when (step) {
+            Step.OVERLAY -> {
+                Toast.makeText(this, "Turn ON \"Chiku AI\", then press back", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            }
+            Step.RUNTIME -> {
+                askedRuntime = true
+                val need = mutableListOf<String>()
+                if (!micGranted()) need.add(Manifest.permission.RECORD_AUDIO)
+                if (!notifGranted()) need.add(Manifest.permission.POST_NOTIFICATIONS)
+                askingRuntime = true
+                ActivityCompat.requestPermissions(this, need.toTypedArray(), reqPermissions)
+            }
+            Step.ACCESS -> askAccessibility()
+        }
+    }
+
+    /** Short, honest explanation before sending the user to the (sensitive) Accessibility screen. */
+    private fun askAccessibility() {
+        if (tryEnableAccessibilityDirect()) {
+            scheduleWizard()
+            return
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Screen reader (optional)")
+            .setMessage(
+                "Chiku uses Android's Accessibility service only to:\n\n" +
+                    "• read the message you drop the ball on\n" +
+                    "• read the text box you are typing in\n" +
+                    "• read the last chat messages for Smart Reply\n\n" +
+                    "Text is sent to the AI only when you use a feature. Nothing is stored.\n\n" +
+                    "Without it, you can still select text in any app and tap Chiku in the menu."
+            )
+            .setCancelable(false)
+            .setPositiveButton("Open settings") { _, _ ->
+                Toast.makeText(this, "Find \"Chiku AI Reader\" and turn it ON", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            .setNegativeButton("Skip") { _, _ ->
+                prefs.edit().putBoolean("skip_access", true).apply()
+                scheduleWizard()
+            }
+            .show()
+    }
+
+    /**
+     * Works only if the one-time ADB grant was done:
+     * adb shell pm grant com.nexalean.chiku android.permission.WRITE_SECURE_SETTINGS
+     */
+    private fun tryEnableAccessibilityDirect(): Boolean {
+        if (ContextCompat.checkSelfPermission(this, "android.permission.WRITE_SECURE_SETTINGS")
+            != PackageManager.PERMISSION_GRANTED
+        ) return false
+        return try {
+            val cn = ComponentName(this, ScreenReaderService::class.java).flattenToString()
+            val cur = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            if (!cur.split(':').contains(cn)) {
+                Settings.Secure.putString(
+                    contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                    if (cur.isBlank()) cn else "$cur:$cn"
+                )
+            }
+            Settings.Secure.putString(contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, "1")
+            true
+        } catch (_: Exception) {
+            false
         }
     }
 
@@ -165,15 +296,223 @@ class MainActivity : AppCompatActivity() {
         requestCode: Int, permissions: Array<out String>, grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == reqPermissions) startBall()
+        if (requestCode == reqPermissions) {
+            askingRuntime = false
+            render()
+            if (wizard) scheduleWizard()
+        }
+    }
+
+    private fun finishSetup() {
+        render()
+        if (overlayOn()) startBall()
     }
 
     private fun startBall() {
         ContextCompat.startForegroundService(this, Intent(this, FloatingBallService::class.java))
-        Toast.makeText(this, "Floating ball started!", Toast.LENGTH_SHORT).show()
-        statusView.postDelayed({ refreshStatus() }, 700)
-        if (!accessibilityOn()) {
-            Toast.makeText(this, "Step 2 (Accessibility) is required for polish, reply and translate", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "Chiku is ready ✨", Toast.LENGTH_SHORT).show()
+        handler.postDelayed({ render() }, 700)
+    }
+
+    private fun stopBall() {
+        startService(Intent(this, FloatingBallService::class.java).setAction(FloatingBallService.ACTION_STOP))
+        handler.postDelayed({ render() }, 500)
+    }
+
+    // ---------------------------------------------------------------- screen
+
+    private fun render() {
+        dynamic.removeAllViews()
+
+        // --- setup / start card
+        val total = if (Build.VERSION.SDK_INT >= 33) 4 else 3
+        val ready = listOf(
+            overlayOn(), accessibilityOn(), micGranted(), Build.VERSION.SDK_INT < 33 || notifGranted()
+        ).count { it }
+        val running = FloatingBallService.isRunning
+        val next = nextStep()
+
+        val setup = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = bg(cCard, 20, cLine)
+            setPadding(dp(18), dp(16), dp(18), dp(18))
+            layoutParams = lp(16)
         }
+        val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        head.addView(label(
+            when {
+                running -> "Chiku is running"
+                overlayOn() -> "Ready to start"
+                else -> "Let's set things up"
+            }, 18f, cText, true
+        ).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+        head.addView(pill(
+            if (running) "● LIVE" else "$ready / $total ON",
+            if (running) cOk else cSub,
+            if (running) Color.parseColor("#2634D399") else Color.parseColor("#26FFFFFF")
+        ))
+        setup.addView(head)
+        setup.addView(label(
+            if (overlayOn()) "Only \"Floating ball\" is required. Everything else is optional."
+            else "One tap and Chiku walks you through each permission, step by step.",
+            13f, cSub
+        ).apply { setPadding(0, dp(6), 0, 0) })
+
+        when {
+            next != null -> setup.addView(primaryButton(if (overlayOn()) "Continue setup" else "Set up Chiku") {
+                wizard = true
+                lastStep = null
+                askedRuntime = false
+                scheduleWizard(0)
+            })
+            !running -> setup.addView(primaryButton("Start Chiku") { startBall() })
+            else -> setup.addView(ghostButton("Stop Chiku") { stopBall() })
+        }
+        if (next != null && overlayOn() && !running) {
+            setup.addView(ghostButton("Start without finishing setup") { startBall() })
+        }
+        dynamic.addView(setup)
+
+        // --- permissions
+        dynamic.addView(label("PERMISSIONS", 11f, cSub, true).apply { setPadding(dp(4), dp(22), 0, 0) })
+
+        dynamic.addView(permRow(
+            "🫧", "Floating ball",
+            "Lets the ball float above other apps.",
+            overlayOn(), optional = false
+        ) {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+        })
+
+        val accessExtra = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        if (!accessibilityOn()) {
+            accessExtra.addView(link("Option greyed out?") {
+                startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                Toast.makeText(this, "Tap ⋮ (top right) → Allow restricted settings", Toast.LENGTH_LONG).show()
+            })
+            if (!accessSkipped()) {
+                accessExtra.addView(link("Skip for now") {
+                    prefs.edit().putBoolean("skip_access", true).apply()
+                    render()
+                })
+            }
+        }
+        dynamic.addView(permRow(
+            "👁️", "Screen reader",
+            "Reads the message under the ball, your text box and chats. Without it: select text → Chiku.",
+            accessibilityOn(), optional = true, extra = accessExtra
+        ) {
+            if (!tryEnableAccessibilityDirect()) {
+                Toast.makeText(this, "Find \"Chiku AI Reader\" and turn it ON", Toast.LENGTH_LONG).show()
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } else render()
+        })
+
+        dynamic.addView(permRow(
+            "🎙️", "Microphone",
+            "For \"Voice → Formal English\".",
+            micGranted(), optional = true
+        ) {
+            if (micGranted()) openAppInfo()
+            else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 202)
+        })
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            dynamic.addView(permRow(
+                "🔔", "Notifications",
+                "Shows the small \"running\" notice with a Stop button.",
+                notifGranted(), optional = true
+            ) {
+                if (notifGranted()) openAppInfo()
+                else ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 203)
+            })
+        }
+
+        // --- language
+        dynamic.addView(label("TRANSLATE INTO", 11f, cSub, true).apply { setPadding(dp(4), dp(22), 0, 0) })
+        val langRow = LinearLayout(this).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            background = bg(cCard, 16, cLine)
+            setPadding(dp(16), dp(14), dp(16), dp(14))
+            layoutParams = lp(10)
+            ripple(this, 16)
+            setOnClickListener { pickLanguage() }
+        }
+        langRow.addView(label("🌐", 20f, cText).apply { setPadding(0, 0, dp(12), 0) })
+        langRow.addView(label(Languages.native(this), 16f, cText, true).apply {
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        })
+        langRow.addView(label("Change  ›", 13f, Color.parseColor("#A5B4FC")))
+        dynamic.addView(langRow)
+
+        // --- how it works
+        dynamic.addView(label("HOW IT WORKS", 11f, cSub, true).apply { setPadding(dp(4), dp(22), 0, 0) })
+        dynamic.addView(tip("👆", "Drop the ball on a message", "The translation appears right on that message. Tap it to close, hold to copy."))
+        dynamic.addView(tip("✨", "Tap the ball", "Polish your text, speak to type, or get a Smart Reply."))
+        dynamic.addView(tip("✂️", "No screen reader? Select text", "Select text in any app, tap ⋮ or More, then choose Chiku."))
+    }
+
+    private fun permRow(
+        emoji: String, title: String, sub: String, on: Boolean, optional: Boolean,
+        extra: View? = null, onClick: () -> Unit
+    ): View {
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = bg(cCard, 16, cLine)
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+            layoutParams = lp(10)
+        }
+        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+        top.addView(label(emoji, 22f, cText).apply { setPadding(0, 0, dp(12), 0) })
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+        }
+        col.addView(label(title, 15f, cText, true))
+        col.addView(label(sub, 12f, cSub).apply { setPadding(0, dp(2), dp(8), 0) })
+        top.addView(col)
+        top.addView(
+            if (on) pill("ON", cOk, Color.parseColor("#2634D399"))
+            else pill(if (optional) "OPTIONAL" else "REQUIRED", cWarn, Color.parseColor("#26FBBF24"))
+        )
+        box.addView(top)
+        extra?.let { box.addView(it) }
+        ripple(box, 16)
+        box.setOnClickListener { onClick() }
+        return box
+    }
+
+    private fun tip(emoji: String, title: String, body: String): View {
+        val row = LinearLayout(this).apply {
+            setPadding(dp(4), dp(14), dp(4), 0)
+        }
+        row.addView(label(emoji, 20f, cText).apply {
+            gravity = Gravity.CENTER
+            background = bg(Color.parseColor("#1E2640"), 12)
+            layoutParams = LinearLayout.LayoutParams(dp(40), dp(40)).apply { rightMargin = dp(12) }
+        })
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        col.addView(label(title, 14f, cText, true))
+        col.addView(label(body, 12f, cSub).apply { setPadding(0, dp(2), 0, 0) })
+        row.addView(col, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        return row
+    }
+
+    private fun pickLanguage() {
+        val names = Languages.list.map { it.first }.toTypedArray()
+        val cur = names.indexOf(Languages.native(this)).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Translate messages into")
+            .setSingleChoiceItems(names, cur) { d, which ->
+                Languages.setNative(this, names[which])
+                d.dismiss()
+                render()
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun openAppInfo() {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
     }
 }

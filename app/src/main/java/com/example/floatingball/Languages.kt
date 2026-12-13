@@ -52,4 +52,13 @@ object Languages {
 
     fun speechTag(name: String): String =
         list.firstOrNull { it.first == name }?.second ?: "en-US"
+
+    fun translatePrompt(native: String, text: String): String =
+        if (native.equals("English", true))
+            "Detect the language of the following message and translate it into natural English. " +
+                "If it is already English, return it unchanged. Return ONLY the translation, no explanations:\n" + text
+        else
+            "Detect the language of the following message and translate it into natural $native. " +
+                "If it is already in $native, translate it into English instead. " +
+                "Return ONLY the translation, no explanations:\n" + text
 }
