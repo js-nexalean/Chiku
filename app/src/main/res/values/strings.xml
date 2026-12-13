@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">AI Typing Ball</string>
+    <string name="accessibility_description">Screen par likhe text aur chat messages padhta hai taaki AI polish/reply likh sake.</string>
 </resources>
