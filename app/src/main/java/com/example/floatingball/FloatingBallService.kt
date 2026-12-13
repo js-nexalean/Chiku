@@ -500,7 +500,6 @@ class FloatingBallService : Service() {
                 setTextColor(Color.parseColor(if (readerOn) "#34D399" else "#FBBF24"))
                 setPadding(dp(4), 0, dp(4), dp(8))
             })
-            m.addView(makeMenuButton("✍️ Compose: WhatsApp / Email", "#6D28D9") { showMenu(composePage = true) })
             m.addView(makeMenuButton("🎙️ Voice → Formal English", "#334155") { startVoiceToFormal() })
             m.addView(makeMenuButton("✨ Formal English", "#312E81") { polishCurrentBox("formal") })
             m.addView(makeMenuButton("😎 Witty English", "#78350F") { polishCurrentBox("witty") })
@@ -513,6 +512,7 @@ class FloatingBallService : Service() {
                 m.addView(makeMenuButton("✍️ Polish my $native", "#581C87") { polishCurrentBox("native") })
             }
             m.addView(makeMenuButton("📩 Smart Reply", "#0E7490") { replyToLastMessage() })
+            m.addView(makeMenuButton("✍️ Compose: WhatsApp / Email", "#6D28D9") { showMenu(composePage = true) })
             m.addView(TextView(this).apply {
                 textSize = 10f
                 text = "Tip: drag the ball onto any message and drop it to translate it to $native."
