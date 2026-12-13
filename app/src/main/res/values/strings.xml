@@ -1,4 +1,4 @@
 <resources>
     <string name="app_name">Chiku AI</string>
-    <string name="accessibility_description">Lets Chiku AI read the text on your screen (chats, emails, text boxes) so it can translate, polish and reply for you. Nothing is stored.</string>
+    <string name="accessibility_description">Lets Chiku AI read the text on your screen (chats, emails, text boxes) so it can translate, polish and reply for you. To make a translation blend into the chat, it also looks at the colour behind a message in a momentary screenshot that is never saved or sent. Nothing is stored.</string>
 </resources>

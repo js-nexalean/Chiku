@@ -14,7 +14,12 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.Paint
 import android.graphics.Rect
+import android.text.Html
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.util.TypedValue
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.Bundle
@@ -399,7 +404,7 @@ class FloatingBallService : Service() {
         val by = ballParams.y + half
         val cx = closeParams.x + closeParams.width / 2
         val cy = closeParams.y + closeParams.height / 2
-        val near = hypot((bx - cx).toDouble(), (by - cy).toDouble()) < dp(90)
+        val near = hypot((bx - cx).toDouble(), (by - cy).toDouble()) < dp(32)
         if (near != nearClose) {
             nearClose = near
             val s = if (near) 1.3f else 1f
@@ -467,11 +472,10 @@ class FloatingBallService : Service() {
                 showMenu(true)
             })
         }
-        row.addView(iconButton("✕", "#FCA5A5") { stopSelf() })
         return row
     }
 
-    private fun showMenu(settings: Boolean = false) {
+    private fun showMenu(settings: Boolean = false, composePage: Boolean = false) {
         if (menu != null) return
         val native = Languages.native(this)
         val readerOn = ScreenReaderService.instance != null
@@ -486,7 +490,9 @@ class FloatingBallService : Service() {
             setPadding(dp(12), dp(6), dp(8), dp(8))
         }
 
-        if (!settings) {
+        if (composePage) {
+            buildComposePage(m)
+        } else if (!settings) {
             m.addView(headerRow("Chiku AI", null, true))
             m.addView(TextView(this).apply {
                 textSize = 11f
@@ -494,6 +500,7 @@ class FloatingBallService : Service() {
                 setTextColor(Color.parseColor(if (readerOn) "#34D399" else "#FBBF24"))
                 setPadding(dp(4), 0, dp(4), dp(8))
             })
+            m.addView(makeMenuButton("✍️ Compose: WhatsApp / Email", "#6D28D9") { showMenu(composePage = true) })
             m.addView(makeMenuButton("🎙️ Voice → Formal English", "#334155") { startVoiceToFormal() })
             m.addView(makeMenuButton("✨ Formal English", "#312E81") { polishCurrentBox("formal") })
             m.addView(makeMenuButton("😎 Witty English", "#78350F") { polishCurrentBox("witty") })
@@ -602,6 +609,35 @@ class FloatingBallService : Service() {
         }
     }
 
+    private fun buildComposePage(m: LinearLayout) {
+        val native = Languages.native(this)
+        m.addView(headerRow("‹  Compose", { dismissMenu(); showMenu(false) }, false))
+        m.addView(TextView(this).apply {
+            text = "Write 2-3 rough lines in the text box, or speak. Chiku makes a formal message with bullets, bold and italics."
+            textSize = 11f
+            setTextColor(Color.parseColor("#94A3B8"))
+            setPadding(dp(4), 0, dp(4), dp(8))
+        })
+        if (!native.equals("English", true)) {
+            m.addView(TextView(this).apply {
+                text = "Write in: " + (if (composeUsesNative()) native else "English") + "   ⇄"
+                textSize = 12f
+                setTextColor(Color.parseColor("#C7D2FE"))
+                setPadding(dp(4), dp(2), dp(4), dp(10))
+                setOnClickListener {
+                    val sp = getSharedPreferences("prefs", MODE_PRIVATE)
+                    sp.edit().putBoolean("compose_native", !sp.getBoolean("compose_native", false)).apply()
+                    dismissMenu()
+                    showMenu(composePage = true)
+                }
+            })
+        }
+        m.addView(makeMenuButton("💬 WhatsApp · from my typed text", "#065F46") { compose("whatsapp", false) })
+        m.addView(makeMenuButton("🎙️ WhatsApp · by voice", "#047857") { compose("whatsapp", true) })
+        m.addView(makeMenuButton("📧 Email · from my typed text", "#1E40AF") { compose("email", false) })
+        m.addView(makeMenuButton("🎙️ Email · by voice", "#1D4ED8") { compose("email", true) })
+    }
+
     private fun dismissMenu() {
         menu?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         menu = null
@@ -609,24 +645,45 @@ class FloatingBallService : Service() {
 
     // ---------------------------------------------------------------- inline translation (drawn on the message itself)
 
-    private fun showInlineLoading(hit: TextHit) {
+    /** Biggest text size (sp 12..16) whose layout fits the original message's box, so the translation looks native. */
+    private fun fitTextPx(hit: TextHit): Float {
+        val w = hit.bounds.width().coerceAtLeast(dp(40))
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
+        var sp = 16
+        while (sp >= 12) {
+            val px = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp.toFloat(), resources.displayMetrics)
+            paint.textSize = px
+            val layout = StaticLayout.Builder.obtain(hit.text, 0, hit.text.length, paint, w).build()
+            if (layout.height <= hit.bounds.height() + dp(3)) return px
+            sp--
+        }
+        return TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 12f, resources.displayMetrics)
+    }
+
+    /**
+     * Draws a patch exactly over the original text, in the colour of the bubble behind it
+     * (sampled from a screenshot), first showing the original text slightly dimmed.
+     */
+    private fun showInlineLoading(hit: TextHit, sampled: Int?) {
         dismissInline()
         val sw = screenW()
         val sh = screenH()
-        val w = minOf(maxOf(hit.bounds.width(), dp(160)), sw - dp(16))
+        val bgc = sampled ?: Color.parseColor("#1F2937")
+        val lum = (0.299 * Color.red(bgc) + 0.587 * Color.green(bgc) + 0.114 * Color.blue(bgc)) / 255.0
+        val fg = if (lum > 0.55) Color.parseColor("#111B21") else Color.parseColor("#F1F5F9")
+        val w = minOf(maxOf(hit.bounds.width() + dp(4), dp(72)), sw - dp(8))
         val tv = TextView(this).apply {
-            text = "✨ Translating…"
-            textSize = 14f
-            setTextColor(Color.WHITE)
-            setLineSpacing(0f, 1.1f)
+            text = hit.text
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, fitTextPx(hit))
+            setTextColor((fg and 0x00FFFFFF) or (0x73 shl 24))
+            tag = fg
+            minHeight = hit.bounds.height() + dp(2)
             maxHeight = (sh - hit.bounds.top - dp(48)).coerceAtLeast(dp(80))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F2111827"))
-                cornerRadius = dp(12).toFloat()
-                setStroke(dp(1), Color.parseColor("#806366F1"))
+                setColor(bgc or (0xFF shl 24))
+                cornerRadius = dp(4).toFloat()
             }
-            setPadding(dp(10), dp(7), dp(10), dp(7))
-            alpha = 0f
+            setPadding(dp(2), dp(1), dp(2), dp(1))
         }
         val p = WindowManager.LayoutParams(
             w, WindowManager.LayoutParams.WRAP_CONTENT,
@@ -635,12 +692,11 @@ class FloatingBallService : Service() {
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            x = hit.bounds.left.coerceIn(dp(8), sw - w - dp(8))
-            y = hit.bounds.top.coerceIn(0, sh - dp(80))
+            x = (hit.bounds.left - dp(2)).coerceIn(0, (sw - w).coerceAtLeast(0))
+            y = (hit.bounds.top - dp(1)).coerceIn(0, sh - dp(40))
         }
         try {
             wm.addView(tv, p)
-            tv.animate().alpha(1f).setDuration(150).start()
             inlineCard = tv
             inlinePkg = hit.pkg
         } catch (e: Exception) {
@@ -651,6 +707,7 @@ class FloatingBallService : Service() {
     private fun fillInline(result: String) {
         val tv = inlineCard ?: return
         tv.text = result
+        (tv.tag as? Int)?.let { tv.setTextColor(it) }
         tv.setOnClickListener { dismissInline() }
         tv.setOnLongClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
@@ -696,7 +753,14 @@ class FloatingBallService : Service() {
         return r
     }
 
-    private fun startVoiceToFormal() {
+    private fun startVoiceToFormal() = listen { spoken ->
+        runAi(
+            "Convert this rough spoken text (any language, possibly mixed) into clear, polite, " +
+                "formal English. Return ONLY the text:\n" + spoken
+        ) { pasteResult(it) }
+    }
+
+    private fun listen(onSpoken: (String) -> Unit) {
         if (!micGranted()) {
             toast("Microphone permission missing. Open the app and tap Start.", true)
             try {
@@ -716,10 +780,7 @@ class FloatingBallService : Service() {
                     val spoken = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                         ?.firstOrNull().orEmpty()
                     if (spoken.isNotBlank()) {
-                        runAi(
-                            "Convert this rough spoken text (any language, possibly mixed) into clear, polite, " +
-                                "formal English. Return ONLY the text:\n" + spoken
-                        ) { pasteResult(it) }
+                        onSpoken(spoken)
                     } else {
                         toast("Could not hear anything, try again")
                     }
@@ -794,7 +855,7 @@ class FloatingBallService : Service() {
         ) { pasteResult(it) }
     }
 
-    /** Ball dropped on a message: translate it and show the result right on that message. */
+    /** Ball dropped on a message: translate it and show the result in place of that message. */
     private fun translateAt(x: Int, y: Int) {
         val reader = requireReader() ?: return
         val hit = reader.getTextAt(x, y)
@@ -802,13 +863,113 @@ class FloatingBallService : Service() {
             toast("No text under the ball. Drop it right on a message.")
             return
         }
-        showInlineLoading(hit)
+        dismissInline()
         val token = ++inlineToken
-        runAi(
-            Languages.translatePrompt(Languages.native(this), hit.text),
-            quiet = true,
-            onError = { dismissInline() }
-        ) { if (token == inlineToken) fillInline(it) }
+        // Hide our own ball for a moment so the screenshot shows the real bubble colour.
+        ball?.visibility = View.INVISIBLE
+        handler.postDelayed({
+            reader.sampleBackground(hit.bounds) { color ->
+                ball?.visibility = View.VISIBLE
+                if (token != inlineToken) return@sampleBackground
+                showInlineLoading(hit, color)
+                runAi(
+                    Languages.translatePrompt(Languages.native(this), hit.text),
+                    quiet = true,
+                    onError = { if (token == inlineToken) dismissInline() }
+                ) { if (token == inlineToken) fillInline(it) }
+            }
+        }, 320)
+    }
+
+    // ---------------------------------------------------------------- compose (WhatsApp / Email)
+
+    private fun composeUsesNative(): Boolean =
+        getSharedPreferences("prefs", MODE_PRIVATE).getBoolean("compose_native", false) &&
+            !Languages.native(this).equals("English", true)
+
+    private fun compose(kind: String, byVoice: Boolean) {
+        if (byVoice) {
+            listen { composeFrom(kind, it) }
+        } else {
+            val reader = requireReader() ?: return
+            val rough = reader.getActiveInputText()
+            if (rough.isBlank()) {
+                toast("The text box is empty. Type your rough message first.")
+                return
+            }
+            composeFrom(kind, rough)
+        }
+    }
+
+    private fun composeFrom(kind: String, rough: String) {
+        val lang = if (composeUsesNative()) "natural ${Languages.native(this)} (its normal script)" else "clear, natural English"
+        if (kind == "whatsapp") {
+            val prompt = "Turn the rough notes below (typed or spoken, may mix Hindi and English) into a polished, polite, " +
+                "professional WhatsApp message written in $lang.\n" +
+                "Formatting rules (WhatsApp style):\n" +
+                "- *bold* with SINGLE asterisks for key facts: dates, times, amounts, names, deadlines, action items.\n" +
+                "- _italic_ with single underscores only for light emphasis or a side note.\n" +
+                "- Use '- ' at the start of a line for a bullet list when there are 3 or more parallel points or requests; otherwise normal sentences.\n" +
+                "- Short paragraphs separated by one blank line. Start with a greeting, end with a courteous closing line.\n" +
+                "- No markdown headings, no double asterisks, no code blocks, no emojis (unless the notes contain them).\n" +
+                "- Do not invent facts, names or numbers that are not in the notes.\n" +
+                "Return ONLY the message.\n\nNOTES:\n" + rough
+            runAi(prompt) { pasteResult(cleanWhatsApp(it)) }
+        } else {
+            val prompt = "Turn the rough notes below (typed or spoken, may mix Hindi and English) into a polished, professional email written in $lang.\n" +
+                "Output EXACTLY this layout:\n" +
+                "Line 1: SUBJECT: <short clear subject>\n" +
+                "Line 2: blank\n" +
+                "Then the email body as simple HTML using ONLY these tags: <p>, <b>, <i>, <ul>, <ol>, <li>, <br>.\n" +
+                "Rules: greeting first (use the person's name only if given), short paragraphs, <b>bold</b> for key dates, amounts, deadlines and action items, " +
+                "<i>italic</i> sparingly, a bulleted <ul> list when there are 3 or more parallel points or requests, polite closing such as 'Regards,' " +
+                "without inventing a sender name. Do not invent facts, names or numbers. No markdown, no code fences, no <html>/<body>/headings.\n\nNOTES:\n" + rough
+            runAi(prompt) { insertEmail(it) }
+        }
+    }
+
+    private fun cleanWhatsApp(t: String): String =
+        t.trim().removePrefix("```").removeSuffix("```").trim()
+            .replace(Regex("\\*\\*(.+?)\\*\\*"), "*$1*")
+            .replace(Regex("(?m)^#+\\s*"), "")
+            .replace(Regex("(?m)^\\s*[•*]\\s+"), "- ")
+
+    private fun htmlToPlain(h: String): String {
+        var t = h.replace(Regex("(?i)<li[^>]*>"), "• ")
+            .replace(Regex("(?i)</p>"), "\n\n")
+            .replace(Regex("(?i)</li>|<br\\s*/?>|</ul>|</ol>"), "\n")
+        t = t.replace(Regex("<[^>]+>"), "")
+        t = Html.fromHtml(t, Html.FROM_HTML_MODE_LEGACY).toString()
+        return t.replace(Regex("\n{3,}"), "\n\n").trim()
+    }
+
+    /** Email: pastes real formatting (bold, bullets) where the app supports it, plain text otherwise. */
+    private fun insertEmail(raw: String) {
+        var body = raw.trim().removePrefix("```html").removePrefix("```").removeSuffix("```").trim()
+        var subject = ""
+        val lines = body.lines()
+        if (lines.isNotEmpty() && lines[0].trim().startsWith("SUBJECT:", true)) {
+            subject = lines[0].substringAfter(":").trim()
+            body = lines.drop(1).joinToString("\n").trim()
+        }
+        val plain = htmlToPlain(body)
+        val reader = ScreenReaderService.instance
+        if (reader == null) {
+            val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val head = if (subject.isNotBlank()) "<p><b>Subject:</b> $subject</p>" else ""
+            cm.setPrimaryClip(ClipData.newHtmlText("Chiku AI", (if (subject.isNotBlank()) "Subject: $subject\n\n" else "") + plain, head + body))
+            toast("Email copied. Tap the body and paste.", true)
+            return
+        }
+        if (!reader.pasteRichIntoActiveInput(body, plain)) {
+            pasteResult(plain)
+        }
+        if (subject.isNotBlank()) {
+            handler.postDelayed({
+                reader.copyToClipboard(subject)
+                toast("Email written. Subject copied: paste it in the Subject field.", true)
+            }, 900)
+        }
     }
 
     private fun pasteResult(result: String) {

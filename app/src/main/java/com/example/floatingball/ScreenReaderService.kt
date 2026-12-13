@@ -4,7 +4,11 @@ import android.accessibilityservice.AccessibilityService
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Rect
+import android.os.Build
+import android.view.Display
+import androidx.core.content.ContextCompat
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.accessibility.AccessibilityEvent
@@ -166,6 +170,88 @@ class ScreenReaderService : AccessibilityService() {
     fun copyToClipboard(text: String) {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("Chiku AI", text))
+    }
+
+
+    // ------------------------------------------------------------ colour behind a message (for in-place translation)
+
+    /** Calls back with the dominant colour just inside [r], or null if a screenshot is not possible. */
+    fun sampleBackground(r: Rect, cb: (Int?) -> Unit) {
+        if (Build.VERSION.SDK_INT < 30) {
+            cb(null)
+            return
+        }
+        try {
+            takeScreenshot(Display.DEFAULT_DISPLAY, ContextCompat.getMainExecutor(this),
+                object : AccessibilityService.TakeScreenshotCallback {
+                    override fun onSuccess(result: AccessibilityService.ScreenshotResult) {
+                        var color: Int? = null
+                        try {
+                            val hw = Bitmap.wrapHardwareBuffer(result.hardwareBuffer, result.colorSpace)
+                            val bmp = hw?.copy(Bitmap.Config.ARGB_8888, false)
+                            hw?.recycle()
+                            if (bmp != null) {
+                                color = dominantEdgeColor(bmp, r)
+                                bmp.recycle()
+                            }
+                        } catch (_: Exception) {}
+                        try { result.hardwareBuffer.close() } catch (_: Exception) {}
+                        cb(color)
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        cb(null)
+                    }
+                })
+        } catch (_: Exception) {
+            cb(null)
+        }
+    }
+
+    private fun dominantEdgeColor(bmp: Bitmap, r: Rect): Int? {
+        val l = r.left.coerceIn(0, bmp.width - 1)
+        val rr = r.right.coerceIn(0, bmp.width - 1)
+        val t = r.top.coerceIn(0, bmp.height - 1)
+        val b = r.bottom.coerceIn(0, bmp.height - 1)
+        val inset = 3
+        val pts = mutableListOf<Pair<Int, Int>>()
+        for (i in 0..9) {
+            val x = l + (rr - l) * i / 9
+            pts.add(x to (t + inset))
+            pts.add(x to (b - inset))
+        }
+        for (i in 0..4) {
+            val y = t + (b - t) * i / 4
+            pts.add((l + inset) to y)
+            pts.add((rr - inset) to y)
+        }
+        val counts = HashMap<Int, Int>()
+        val firstPixel = HashMap<Int, Int>()
+        for ((x, y) in pts) {
+            val px = bmp.getPixel(x.coerceIn(0, bmp.width - 1), y.coerceIn(0, bmp.height - 1))
+            val key = (((px shr 20) and 0xF) shl 8) or (((px shr 12) and 0xF) shl 4) or ((px shr 4) and 0xF)
+            counts[key] = (counts[key] ?: 0) + 1
+            if (!firstPixel.containsKey(key)) firstPixel[key] = px
+        }
+        val best = counts.maxByOrNull { it.value }?.key ?: return null
+        return (firstPixel[best] ?: return null) or (0xFF shl 24)
+    }
+
+    /** Pastes formatted (HTML) text, replacing what is in the box. Returns false if the app refused. */
+    fun pasteRichIntoActiveInput(html: String, plain: String): Boolean {
+        val n = focusedEditable() ?: return false
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newHtmlText("Chiku AI", plain, html))
+        n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+        val len = if (n.isShowingHintText) 0 else (n.text?.length ?: 0)
+        if (len > 0) {
+            val sel = Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, len)
+            }
+            n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
+        }
+        return n.performAction(AccessibilityNodeInfo.ACTION_PASTE)
     }
 
     // ------------------------------------------------------------ reading chats / messages

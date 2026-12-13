@@ -252,7 +252,8 @@ class MainActivity : AppCompatActivity() {
                 "Chiku uses Android's Accessibility service only to:\n\n" +
                     "• read the message you drop the ball on\n" +
                     "• read the text box you are typing in\n" +
-                    "• read the last chat messages for Smart Reply\n\n" +
+                    "• read the last chat messages for Smart Reply\n" +
+                    "• look at the colour behind a message (a momentary screenshot, never saved or sent) so the translation blends in\n\n" +
                     "Text is sent to the AI only when you use a feature. Nothing is stored.\n\n" +
                     "Without it, you can still select text in any app and tap Chiku in the menu."
             )
@@ -447,7 +448,8 @@ class MainActivity : AppCompatActivity() {
 
         // --- how it works
         dynamic.addView(label("HOW IT WORKS", 11f, cSub, true).apply { setPadding(dp(4), dp(22), 0, 0) })
-        dynamic.addView(tip("👆", "Drop the ball on a message", "The translation appears right on that message. Tap it to close, hold to copy."))
+        dynamic.addView(tip("👆", "Drop the ball on a message", "The translation replaces the text right on that message. Tap it to see the original, hold to copy."))
+        dynamic.addView(tip("✍️", "Compose", "Type 2-3 rough lines or speak. Get a formal WhatsApp message or email with bullets, bold and italics."))
         dynamic.addView(tip("✨", "Tap the ball", "Polish your text, speak to type, or get a Smart Reply."))
         dynamic.addView(tip("✂️", "No screen reader? Select text", "Select text in any app, tap ⋮ or More, then choose Chiku."))
     }
