@@ -1,2 +1,0 @@
-# Chiku
-Ai writting helper
