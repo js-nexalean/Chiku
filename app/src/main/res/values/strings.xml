@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">AI Typing Ball</string>
-    <string name="accessibility_description">Screen par likhe text aur chat messages padhta hai taaki AI polish/reply likh sake.</string>
+    <string name="app_name">Chiku AI</string>
+    <string name="accessibility_description">Lets Chiku AI read the text on your screen (chats, emails, text boxes) so it can translate, polish and reply for you. Nothing is stored.</string>
 </resources>

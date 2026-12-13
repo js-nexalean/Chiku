@@ -8,40 +8,43 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Gemini API client. Purana "gemini-2.5-flash" deprecated ho chuka hai, isliye
- * kai models ek ke baad ek try kiye jate hain aur jo chal jaye wahi yaad rakha jata hai.
+ * Gemini client. The API key is built into the app (BuildConfig), users never enter it.
+ * Fast models are tried first; the first one that works is remembered.
  */
 object GeminiClient {
 
-    private val FALLBACK_MODELS = listOf(
-        "gemini-flash-latest",
+    private val MODELS = listOf(
+        "gemini-3.5-flash-lite",
         "gemini-3.8-flash",
         "gemini-3.5-flash",
-        "gemini-3.5-flash-lite",
+        "gemini-flash-latest",
         "gemini-2.5-flash"
     )
 
-    /** Blocking call - background thread se hi chalayein. */
+    /** Blocking call: run from a background thread. */
     fun generate(context: Context, prompt: String): String {
+        val key = BuildConfig.GEMINI_API_KEY.trim()
+        if (key.isBlank()) throw IOException("This build has no AI key. Add it in app/gemini_key.txt or the GEMINI_API_KEY secret and rebuild.")
+
         val prefs = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
-        val key = prefs.getString("gemini_key", "").orEmpty().trim()
-        if (key.isBlank()) throw IOException("Gemini API Key save nahi hai. App kholkar key daalein.")
+        val models = (listOf(prefs.getString("model_ok_v2", "").orEmpty()) + MODELS)
+            .filter { it.isNotBlank() }.distinct()
 
-        val models = (listOf(
-            prefs.getString("gemini_model", "").orEmpty().trim(),
-            prefs.getString("gemini_model_ok", "").orEmpty().trim()
-        ) + FALLBACK_MODELS).filter { it.isNotBlank() }.distinct()
-
-        val body = JSONObject().put(
-            "contents", JSONArray().put(
-                JSONObject().put(
-                    "parts", JSONArray().put(JSONObject().put("text", prompt))
+        var lastError = "No model answered"
+        for (model in models) {
+            val body = JSONObject().put(
+                "contents", JSONArray().put(
+                    JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))
                 )
             )
-        ).toString()
+            // Older 2.5 models "think" by default (slow); switch thinking off there.
+            if (model.contains("2.5")) {
+                body.put(
+                    "generationConfig",
+                    JSONObject().put("thinkingConfig", JSONObject().put("thinkingBudget", 0))
+                )
+            }
 
-        var lastError = "Koi model reply nahi de paya"
-        for (model in models) {
             var conn: HttpURLConnection? = null
             try {
                 conn = URL("https://generativelanguage.googleapis.com/v1beta/models/$model:generateContent")
@@ -49,10 +52,10 @@ object GeminiClient {
                 conn.requestMethod = "POST"
                 conn.setRequestProperty("Content-Type", "application/json")
                 conn.setRequestProperty("x-goog-api-key", key)
-                conn.connectTimeout = 15000
-                conn.readTimeout = 60000
+                conn.connectTimeout = 10000
+                conn.readTimeout = 25000
                 conn.doOutput = true
-                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
 
                 val code = conn.responseCode
                 val stream = if (code in 200..299) conn.inputStream else conn.errorStream
@@ -61,23 +64,22 @@ object GeminiClient {
                 if (code in 200..299) {
                     val text = extractText(response)
                     if (text.isNotBlank()) {
-                        prefs.edit().putString("gemini_model_ok", model).apply()
+                        prefs.edit().putString("model_ok_v2", model).apply()
                         return text
                     }
-                    lastError = "$model: khali reply (safety block ho sakta hai)"
+                    lastError = "$model: empty reply (possibly blocked by safety filter)"
                     continue
                 }
 
                 val msg = errorMessage(response)
                 lastError = "$model ($code): $msg"
-                // Key galat hai to dusre models try karne ka fayda nahi
                 if (code == 400 && msg.contains("API key", ignoreCase = true)) {
-                    throw IOException("API Key galat hai. Nayi key AI Studio se banakar paste karein.")
+                    throw IOException("The built-in API key is invalid. Please update the key and rebuild.")
                 }
             } catch (e: java.net.UnknownHostException) {
-                throw IOException("Internet nahi chal raha. Net check karein.")
+                throw IOException("No internet connection.")
             } catch (e: java.net.SocketTimeoutException) {
-                lastError = "$model: timeout"
+                lastError = "$model: timed out"
             } finally {
                 conn?.disconnect()
             }
@@ -86,8 +88,7 @@ object GeminiClient {
     }
 
     private fun extractText(response: String): String {
-        val root = JSONObject(response)
-        val candidates = root.optJSONArray("candidates") ?: return ""
+        val candidates = JSONObject(response).optJSONArray("candidates") ?: return ""
         if (candidates.length() == 0) return ""
         val parts = candidates.getJSONObject(0).optJSONObject("content")?.optJSONArray("parts") ?: return ""
         val sb = StringBuilder()
@@ -99,11 +100,9 @@ object GeminiClient {
         return sb.toString().trim()
     }
 
-    private fun errorMessage(response: String): String {
-        return try {
-            JSONObject(response).optJSONObject("error")?.optString("message").orEmpty().take(160)
-        } catch (_: Exception) {
-            response.take(160)
-        }
+    private fun errorMessage(response: String): String = try {
+        JSONObject(response).optJSONObject("error")?.optString("message").orEmpty().take(160)
+    } catch (_: Exception) {
+        response.take(160)
     }
 }

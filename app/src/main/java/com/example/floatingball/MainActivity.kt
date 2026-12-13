@@ -7,11 +7,14 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.View
 import android.view.ViewGroup
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
@@ -20,18 +23,13 @@ import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var apiKeyInput: EditText
-    private lateinit var modelInput: EditText
     private lateinit var statusView: TextView
-    private lateinit var testResult: TextView
-
     private val reqPermissions = 101
 
     private fun dp(v: Int): Int = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val prefs = getSharedPreferences("prefs", MODE_PRIVATE)
 
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -39,60 +37,73 @@ class MainActivity : AppCompatActivity() {
         }
 
         layout.addView(TextView(this).apply {
-            text = "✨ AI Typing Ball"
-            textSize = 24f
+            text = "✨ Chiku AI"
+            textSize = 26f
+        })
+        layout.addView(TextView(this).apply {
+            text = "Your AI typing assistant. Polish text, translate any message and write replies, right from a floating ball."
+            textSize = 13f
+            setPadding(0, dp(4), 0, dp(8))
         })
 
         statusView = TextView(this).apply {
             textSize = 14f
-            setPadding(0, dp(12), 0, dp(12))
+            setPadding(0, dp(8), 0, dp(12))
         }
         layout.addView(statusView)
 
-        apiKeyInput = EditText(this).apply {
-            hint = "Gemini API Key (AIza...)"
-            setText(prefs.getString("gemini_key", "").orEmpty())
-            setSingleLine(true)
-        }
-        layout.addView(apiKeyInput)
-
-        modelInput = EditText(this).apply {
-            hint = "Model (optional, khali chhodein to auto)"
-            setText(prefs.getString("gemini_model", "").orEmpty())
-            setSingleLine(true)
-        }
-        layout.addView(modelInput)
-
-        layout.addView(button("Test API Key") { testKey() })
-        testResult = TextView(this).apply {
+        layout.addView(TextView(this).apply {
+            text = "Your native language"
             textSize = 13f
-            setPadding(0, dp(4), 0, dp(8))
+        })
+        val names = Languages.list.map { it.first }
+        val spinner = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, names)
+            setSelection(names.indexOf(Languages.native(this@MainActivity)).coerceAtLeast(0))
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                    Languages.setNative(this@MainActivity, names[pos])
+                }
+                override fun onNothingSelected(p: AdapterView<*>?) {}
+            }
         }
-        layout.addView(testResult)
+        layout.addView(spinner)
+        layout.addView(TextView(this).apply {
+            text = "Messages you drop the ball on are translated into this language. Replies and polish adapt automatically."
+            textSize = 11f
+            setPadding(0, dp(2), 0, dp(12))
+        })
 
-        layout.addView(button("1. Floating Ball Permission") {
+        layout.addView(button("1. Allow floating ball (overlay)") {
             startActivity(
                 Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
             )
         })
-        layout.addView(button("2. Accessibility ON karein (AI Typing Ball Reader)") {
+        layout.addView(button("2. Turn on \"Chiku AI Reader\" (Accessibility)") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         })
         layout.addView(TextView(this).apply {
-            textSize = 12f
-            text = "Agar Accessibility me option grey/blocked ho: neeche wale button se App Info kholein, " +
-                "upar ⋮ (3 dots) dabakar \"Allow restricted settings\" karein, phir dobara ON karein."
+            textSize = 11f
+            text = "If the option is greyed out: open App info below, tap ⋮ (top right) → \"Allow restricted settings\", then try again."
         })
-        layout.addView(button("App Info (Allow restricted settings)") {
+        layout.addView(button("App info (Allow restricted settings)") {
             startActivity(
                 Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
             )
         })
-        layout.addView(button("3. Start Floating Ball") { onStartClicked() })
-        layout.addView(button("Stop Floating Ball") {
+        layout.addView(button("3. Start floating ball") { onStartClicked() })
+        layout.addView(button("Stop floating ball") {
             startService(Intent(this, FloatingBallService::class.java).setAction(FloatingBallService.ACTION_STOP))
-            Toast.makeText(this, "Ball band", Toast.LENGTH_SHORT).show()
             statusView.postDelayed({ refreshStatus() }, 500)
+        })
+
+        layout.addView(TextView(this).apply {
+            text = "How to use\n" +
+                "• Tap the ball: Polish, Translate, Voice and Smart Reply.\n" +
+                "• Drag the ball onto any message or email and drop it: instant translation.\n" +
+                "• Drag the ball to the bottom and drop it on ✕ to close."
+            textSize = 12f
+            setPadding(0, dp(16), 0, 0)
         })
 
         setContentView(ScrollView(this).apply { addView(layout) })
@@ -112,13 +123,6 @@ class MainActivity : AppCompatActivity() {
         setOnClickListener { onClick() }
     }
 
-    private fun saveInputs() {
-        getSharedPreferences("prefs", MODE_PRIVATE).edit()
-            .putString("gemini_key", apiKeyInput.text.toString().trim())
-            .putString("gemini_model", modelInput.text.toString().trim())
-            .apply()
-    }
-
     private fun micGranted() =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
@@ -133,33 +137,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshStatus() {
-        val keyOk = getSharedPreferences("prefs", MODE_PRIVATE).getString("gemini_key", "").orEmpty().isNotBlank()
         fun mark(ok: Boolean) = if (ok) "✓" else "✗"
         statusView.text =
-            "${mark(Settings.canDrawOverlays(this))} Floating permission\n" +
-                "${mark(accessibilityOn())} Accessibility Reader\n" +
-                "${mark(micGranted())} Mic permission\n" +
-                "${mark(keyOk)} API Key saved\n" +
-                "${mark(FloatingBallService.isRunning)} Ball chal rahi hai"
-    }
-
-    private fun testKey() {
-        saveInputs()
-        testResult.text = "Test ho raha hai..."
-        Thread {
-            val msg = try {
-                "✓ Key kaam kar rahi hai. AI ka jawab: " + GeminiClient.generate(this, "Reply with exactly one word: OK")
-            } catch (e: Exception) {
-                "✗ " + e.message
-            }
-            runOnUiThread { testResult.text = msg }
-        }.start()
+            "${mark(Settings.canDrawOverlays(this))} Overlay permission\n" +
+                "${mark(accessibilityOn())} Accessibility reader\n" +
+                "${mark(micGranted())} Microphone permission\n" +
+                "${mark(FloatingBallService.isRunning)} Floating ball running"
     }
 
     private fun onStartClicked() {
-        saveInputs()
         if (!Settings.canDrawOverlays(this)) {
-            Toast.makeText(this, "Pehle step 1: Floating permission allow karein", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Step 1 first: allow the floating ball permission", Toast.LENGTH_LONG).show()
             startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             return
         }
@@ -182,10 +170,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun startBall() {
         ContextCompat.startForegroundService(this, Intent(this, FloatingBallService::class.java))
-        Toast.makeText(this, "Floating Ball Started!", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "Floating ball started!", Toast.LENGTH_SHORT).show()
         statusView.postDelayed({ refreshStatus() }, 700)
         if (!accessibilityOn()) {
-            Toast.makeText(this, "Polish/Reply ke liye step 2 (Accessibility) ON karna zaroori hai", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Step 2 (Accessibility) is required for polish, reply and translate", Toast.LENGTH_LONG).show()
         }
     }
 }

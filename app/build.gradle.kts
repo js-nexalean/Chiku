@@ -3,6 +3,12 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// AI key is baked into the app at build time:
+// 1) GitHub secret GEMINI_API_KEY (recommended), else 2) the file app/gemini_key.txt
+val geminiKey: String = System.getenv("GEMINI_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }
+    ?: file("gemini_key.txt").takeIf { it.exists() }?.readText()?.trim()
+    ?: ""
+
 android {
     namespace = "com.example.floatingball"
     compileSdk = 34
@@ -11,8 +17,9 @@ android {
         applicationId = "com.nexalean.chiku"
         minSdk = 26
         targetSdk = 34
-        versionCode = 3
-        versionName = "2.0"
+        versionCode = 4
+        versionName = "3.0"
+        buildConfigField("String", "GEMINI_API_KEY", "\"$geminiKey\"")
     }
 
     signingConfigs {
@@ -29,6 +36,10 @@ android {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
         }
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     lint {

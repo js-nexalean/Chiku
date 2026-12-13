@@ -32,6 +32,8 @@ jobs:
           fi
 
       - name: Build Signed Release APK
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: gradle assembleRelease --stacktrace
 
       - name: Upload APK
