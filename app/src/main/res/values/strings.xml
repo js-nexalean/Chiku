@@ -1,4 +1,4 @@
 <resources>
-    <string name="app_name">Chiku AI</string>
-    <string name="accessibility_description">Lets Chiku AI read the text on your screen (chats, emails, text boxes) so it can translate, polish and reply for you. To make a translation blend into the chat, it also looks at the colour behind a message in a momentary screenshot that is never saved or sent. Nothing is stored.</string>
+    <string name="app_name">AI-Writer</string>
+    <string name="accessibility_description">Lets AI-Writer read text on your screen (chats, emails, text boxes) only when you trigger a feature, so it can translate, polish, compose, and suggest replies for you. To match a translation to the chat bubble color, it inspects the background color in a momentary screenshot that is never saved or sent. Nothing is stored.</string>
 </resources>

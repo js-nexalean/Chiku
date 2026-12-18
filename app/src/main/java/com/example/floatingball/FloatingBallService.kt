@@ -145,7 +145,7 @@ class FloatingBallService : Service() {
     private fun goForeground() {
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_ID, "Chiku AI", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL_ID, "AI-Writer", NotificationManager.IMPORTANCE_LOW)
         )
         val stopPi = PendingIntent.getService(
             this, 0,
@@ -157,7 +157,7 @@ class FloatingBallService : Service() {
         )
         val notif = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_sparkle)
-            .setContentTitle("Chiku AI is running")
+            .setContentTitle("AI-Writer is running")
             .setContentText("Tap Stop to close the floating ball")
             .setContentIntent(openPi)
             .addAction(0, "Stop", stopPi)
@@ -167,7 +167,14 @@ class FloatingBallService : Service() {
             if (Build.VERSION.SDK_INT >= 34) {
                 var type = ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
                 if (micGranted()) type = type or ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                ServiceCompat.startForeground(this, NOTIF_ID, notif, type)
+                try {
+                    ServiceCompat.startForeground(this, NOTIF_ID, notif, type)
+                } catch (_: SecurityException) {
+                    // On Android 14/15 background restarts, fall back to SPECIAL_USE only
+                    ServiceCompat.startForeground(
+                        this, NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+                    )
+                }
             } else {
                 startForeground(NOTIF_ID, notif)
             }
@@ -493,7 +500,7 @@ class FloatingBallService : Service() {
         if (composePage) {
             buildComposePage(m)
         } else if (!settings) {
-            m.addView(headerRow("Chiku AI", null, true))
+            m.addView(headerRow("AI-Writer", null, true))
             m.addView(TextView(this).apply {
                 textSize = 11f
                 text = "Reader: ${if (readerOn) "ON ✓" else "OFF ✗"}  •  Language: $native"
@@ -528,7 +535,7 @@ class FloatingBallService : Service() {
                 setPadding(dp(4), dp(2), dp(4), dp(2))
             })
             m.addView(TextView(this).apply {
-                text = "Chiku AI detects any language automatically and translates / replies in yours."
+                text = "AI-Writer detects any language automatically and translates / replies in yours."
                 textSize = 10f
                 setTextColor(Color.parseColor("#94A3B8"))
                 setPadding(dp(4), 0, dp(4), dp(8))
@@ -613,7 +620,7 @@ class FloatingBallService : Service() {
         val native = Languages.native(this)
         m.addView(headerRow("‹  Compose", { dismissMenu(); showMenu(false) }, false))
         m.addView(TextView(this).apply {
-            text = "Write 2-3 rough lines in the text box, or speak. Chiku makes a formal message with bullets, bold and italics."
+            text = "Write 2-3 rough lines in the text box, or speak. AI-Writer creates a formal message with bullets, bold and italics."
             textSize = 11f
             setTextColor(Color.parseColor("#94A3B8"))
             setPadding(dp(4), 0, dp(4), dp(8))
@@ -711,7 +718,7 @@ class FloatingBallService : Service() {
         tv.setOnClickListener { dismissInline() }
         tv.setOnLongClickListener {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            cm.setPrimaryClip(ClipData.newPlainText("Chiku AI", result))
+            cm.setPrimaryClip(ClipData.newPlainText("AI-Writer", result))
             toast("Copied")
             true
         }
@@ -745,7 +752,7 @@ class FloatingBallService : Service() {
     private fun requireReader(): ScreenReaderService? {
         val r = ScreenReaderService.instance
         if (r == null) {
-            toast("Accessibility is OFF. Turn on \"Chiku AI Reader\" in Settings.", true)
+            toast("Accessibility is OFF. Turn on \"AI-Writer Reader\" in Settings.", true)
             try {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (_: Exception) {}
@@ -957,7 +964,7 @@ class FloatingBallService : Service() {
         if (reader == null) {
             val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
             val head = if (subject.isNotBlank()) "<p><b>Subject:</b> $subject</p>" else ""
-            cm.setPrimaryClip(ClipData.newHtmlText("Chiku AI", (if (subject.isNotBlank()) "Subject: $subject\n\n" else "") + plain, head + body))
+            cm.setPrimaryClip(ClipData.newHtmlText("AI-Writer", (if (subject.isNotBlank()) "Subject: $subject\n\n" else "") + plain, head + body))
             toast("Email copied. Tap the body and paste.", true)
             return
         }

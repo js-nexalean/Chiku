@@ -169,7 +169,7 @@ class ScreenReaderService : AccessibilityService() {
 
     fun copyToClipboard(text: String) {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("Chiku AI", text))
+        cm.setPrimaryClip(ClipData.newPlainText("AI-Writer", text))
     }
 
 
@@ -241,7 +241,7 @@ class ScreenReaderService : AccessibilityService() {
     fun pasteRichIntoActiveInput(html: String, plain: String): Boolean {
         val n = focusedEditable() ?: return false
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newHtmlText("Chiku AI", plain, html))
+        cm.setPrimaryClip(ClipData.newHtmlText("AI-Writer", plain, html))
         n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         val len = if (n.isShowingHintText) 0 else (n.text?.length ?: 0)
         if (len > 0) {

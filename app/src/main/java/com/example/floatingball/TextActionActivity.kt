@@ -18,7 +18,7 @@ import kotlinx.coroutines.withContext
 
 /**
  * Works WITHOUT the Accessibility permission: the user selects text in any app and picks
- * "Chiku: ..." from the selection menu (Android's PROCESS_TEXT). In editable boxes the
+ * "AI-Writer: ..." from the selection menu (Android's PROCESS_TEXT). In editable boxes the
  * result can replace the selected text directly.
  */
 open class TextActionActivity : AppCompatActivity() {
@@ -69,7 +69,7 @@ open class TextActionActivity : AppCompatActivity() {
             .setMessage(result)
             .setPositiveButton("Copy") { _, _ ->
                 val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                cm.setPrimaryClip(ClipData.newPlainText("Chiku AI", result))
+                cm.setPrimaryClip(ClipData.newPlainText("AI-Writer", result))
                 Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("Close", null)

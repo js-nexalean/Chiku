@@ -4,21 +4,22 @@ plugins {
 }
 
 // AI key is baked into the app at build time:
-// 1) GitHub secret GEMINI_API_KEY (recommended), else 2) the file app/gemini_key.txt
+// 1) GitHub secret GEMINI_API_KEY (recommended), else 2) local app/gemini_key.txt
 val geminiKey: String = System.getenv("GEMINI_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }
     ?: file("gemini_key.txt").takeIf { it.exists() }?.readText()?.trim()
     ?: ""
 
 android {
     namespace = "com.example.floatingball"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
+        // Kept identical so existing installed builds update in place without uninstalling
         applicationId = "com.nexalean.chiku"
         minSdk = 26
-        targetSdk = 34
-        versionCode = 6
-        versionName = "3.2"
+        targetSdk = 35
+        versionCode = 8
+        versionName = "3.4"
         buildConfigField("String", "GEMINI_API_KEY", "\"$geminiKey\"")
     }
 
@@ -32,7 +33,8 @@ android {
     }
 
     buildTypes {
-        release {
+        getByName("release") {
+            isDebuggable = false
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("release")
         }
@@ -60,5 +62,5 @@ dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
 }

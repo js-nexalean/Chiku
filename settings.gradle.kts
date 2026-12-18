@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "FloatingTypingBall"
+rootProject.name = "AIWriter"
 include(":app")

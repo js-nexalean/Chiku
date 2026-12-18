@@ -1,7 +1,6 @@
 package com.example.floatingball
 
 import android.Manifest
-import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
@@ -26,7 +25,9 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : AppCompatActivity() {
 
@@ -144,9 +145,9 @@ class MainActivity : AppCompatActivity() {
             background = bg(Color.parseColor("#33FFFFFF"), 18)
             layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
         })
-        hero.addView(label("Chiku AI", 30f, Color.WHITE, true).apply { setPadding(0, dp(14), 0, 0) })
+        hero.addView(label("AI-Writer", 30f, Color.WHITE, true).apply { setPadding(0, dp(14), 0, 0) })
         hero.addView(label(
-            "Type smarter. Read any language.\nAll from one floating ball.",
+            "Translate, polish, reply & compose\nin any app from one floating orb.",
             14f, Color.parseColor("#E0E7FF")
         ).apply { setPadding(0, dp(4), 0, 0); setLineSpacing(0f, 1.15f) })
         root.addView(hero)
@@ -154,11 +155,22 @@ class MainActivity : AppCompatActivity() {
         dynamic = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         root.addView(dynamic)
 
-        setContentView(ScrollView(this).apply {
+        val scroll = ScrollView(this).apply {
             setBackgroundColor(cBg)
             isVerticalScrollBarEnabled = false
             addView(root)
-        })
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(scroll) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
+            root.setPadding(
+                dp(18) + bars.left,
+                dp(20) + bars.top,
+                dp(18) + bars.right,
+                dp(28) + bars.bottom
+            )
+            insets
+        }
+        setContentView(scroll)
     }
 
     override fun onResume() {
@@ -225,7 +237,7 @@ class MainActivity : AppCompatActivity() {
         lastStep = step
         when (step) {
             Step.OVERLAY -> {
-                Toast.makeText(this, "Turn ON \"Chiku AI\", then press back", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Turn ON \"AI-Writer\", then press back", Toast.LENGTH_LONG).show()
                 startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             }
             Step.RUNTIME -> {
@@ -241,56 +253,30 @@ class MainActivity : AppCompatActivity() {
     }
 
     /** Short, honest explanation before sending the user to the (sensitive) Accessibility screen. */
-    private fun askAccessibility() {
-        if (tryEnableAccessibilityDirect()) {
-            scheduleWizard()
-            return
-        }
+    private fun askAccessibility(fromWizard: Boolean = true) {
         AlertDialog.Builder(this)
-            .setTitle("Screen reader (optional)")
+            .setTitle("Accessibility permission (optional)")
             .setMessage(
-                "Chiku uses Android's Accessibility service only to:\n\n" +
+                "AI-Writer uses Android's Accessibility service only when you trigger a feature, to:\n\n" +
                     "• read the message you drop the ball on\n" +
                     "• read the text box you are typing in\n" +
                     "• read the last chat messages for Smart Reply\n" +
                     "• look at the colour behind a message (a momentary screenshot, never saved or sent) so the translation blends in\n\n" +
                     "Text is sent to the AI only when you use a feature. Nothing is stored.\n\n" +
-                    "Without it, you can still select text in any app and tap Chiku in the menu."
+                    "Without it, you can still select text in any app and choose AI-Writer in the menu."
             )
             .setCancelable(false)
             .setPositiveButton("Open settings") { _, _ ->
-                Toast.makeText(this, "Find \"Chiku AI Reader\" and turn it ON", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Find \"AI-Writer Reader\" and turn it ON", Toast.LENGTH_LONG).show()
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             }
-            .setNegativeButton("Skip") { _, _ ->
-                prefs.edit().putBoolean("skip_access", true).apply()
-                scheduleWizard()
+            .setNegativeButton(if (fromWizard) "Skip" else "Not now") { _, _ ->
+                if (fromWizard) {
+                    prefs.edit().putBoolean("skip_access", true).apply()
+                    scheduleWizard()
+                }
             }
             .show()
-    }
-
-    /**
-     * Works only if the one-time ADB grant was done:
-     * adb shell pm grant com.nexalean.chiku android.permission.WRITE_SECURE_SETTINGS
-     */
-    private fun tryEnableAccessibilityDirect(): Boolean {
-        if (ContextCompat.checkSelfPermission(this, "android.permission.WRITE_SECURE_SETTINGS")
-            != PackageManager.PERMISSION_GRANTED
-        ) return false
-        return try {
-            val cn = ComponentName(this, ScreenReaderService::class.java).flattenToString()
-            val cur = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-            if (!cur.split(':').contains(cn)) {
-                Settings.Secure.putString(
-                    contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-                    if (cur.isBlank()) cn else "$cur:$cn"
-                )
-            }
-            Settings.Secure.putString(contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, "1")
-            true
-        } catch (_: Exception) {
-            false
-        }
     }
 
     override fun onRequestPermissionsResult(
@@ -311,7 +297,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun startBall() {
         ContextCompat.startForegroundService(this, Intent(this, FloatingBallService::class.java))
-        Toast.makeText(this, "Chiku is ready ✨", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, "AI-Writer is ready ✨", Toast.LENGTH_SHORT).show()
         handler.postDelayed({ render() }, 700)
     }
 
@@ -342,7 +328,7 @@ class MainActivity : AppCompatActivity() {
         val head = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         head.addView(label(
             when {
-                running -> "Chiku is running"
+                running -> "AI-Writer is running"
                 overlayOn() -> "Ready to start"
                 else -> "Let's set things up"
             }, 18f, cText, true
@@ -355,19 +341,19 @@ class MainActivity : AppCompatActivity() {
         setup.addView(head)
         setup.addView(label(
             if (overlayOn()) "Only \"Floating ball\" is required. Everything else is optional."
-            else "One tap and Chiku walks you through each permission, step by step.",
+            else "One tap and AI-Writer walks you through each permission, step by step.",
             13f, cSub
         ).apply { setPadding(0, dp(6), 0, 0) })
 
         when {
-            next != null -> setup.addView(primaryButton(if (overlayOn()) "Continue setup" else "Set up Chiku") {
+            next != null -> setup.addView(primaryButton(if (overlayOn()) "Continue setup" else "Set up AI-Writer") {
                 wizard = true
                 lastStep = null
                 askedRuntime = false
                 scheduleWizard(0)
             })
-            !running -> setup.addView(primaryButton("Start Chiku") { startBall() })
-            else -> setup.addView(ghostButton("Stop Chiku") { stopBall() })
+            !running -> setup.addView(primaryButton("Start AI-Writer") { startBall() })
+            else -> setup.addView(ghostButton("Stop AI-Writer") { stopBall() })
         }
         if (next != null && overlayOn() && !running) {
             setup.addView(ghostButton("Start without finishing setup") { startBall() })
@@ -400,13 +386,14 @@ class MainActivity : AppCompatActivity() {
         }
         dynamic.addView(permRow(
             "👁️", "Screen reader",
-            "Reads the message under the ball, your text box and chats. Without it: select text → Chiku.",
+            "Reads the message under the ball, your text box and chats. Without it: select text → AI-Writer.",
             accessibilityOn(), optional = true, extra = accessExtra
         ) {
-            if (!tryEnableAccessibilityDirect()) {
-                Toast.makeText(this, "Find \"Chiku AI Reader\" and turn it ON", Toast.LENGTH_LONG).show()
+            if (accessibilityOn()) {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            } else render()
+            } else {
+                askAccessibility(fromWizard = false)
+            }
         })
 
         dynamic.addView(permRow(
@@ -451,7 +438,39 @@ class MainActivity : AppCompatActivity() {
         dynamic.addView(tip("👆", "Drop the ball on a message", "The translation replaces the text right on that message. Tap it to see the original, hold to copy."))
         dynamic.addView(tip("✍️", "Compose", "Type 2-3 rough lines or speak. Get a formal WhatsApp message or email with bullets, bold and italics."))
         dynamic.addView(tip("✨", "Tap the ball", "Polish your text, speak to type, or get a Smart Reply."))
-        dynamic.addView(tip("✂️", "No screen reader? Select text", "Select text in any app, tap ⋮ or More, then choose Chiku."))
+        dynamic.addView(tip("✂️", "No screen reader? Select text", "Select text in any app, tap ⋮ or More, then choose AI-Writer."))
+
+        // --- legal & support footer
+        val footer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(8), dp(26), dp(8), dp(8))
+        }
+        val linksRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        linksRow.addView(link("Privacy Policy") {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://jsappstudio.vercel.app/ai-writer-privacy.html")))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Visit: https://jsappstudio.vercel.app/ai-writer-privacy.html", Toast.LENGTH_LONG).show()
+            }
+        }.apply { setPadding(dp(12), dp(6), dp(12), dp(6)) })
+        linksRow.addView(label("•", 12f, cSub))
+        linksRow.addView(link("Support") {
+            try {
+                startActivity(Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:jsconsultanttt@gmail.com")))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Email: jsconsultanttt@gmail.com", Toast.LENGTH_LONG).show()
+            }
+        }.apply { setPadding(dp(12), dp(6), dp(12), dp(6)) })
+        footer.addView(linksRow)
+        footer.addView(label("AI-Writer v3.4 • JS App Studio", 11f, cSub).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, 0)
+        })
+        dynamic.addView(footer)
     }
 
     private fun permRow(

@@ -1,5 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -8,12 +7,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- Optional: only usable if granted once via ADB; lets setup switch the screen reader on by itself -->
-    <uses-permission
-        android:name="android.permission.WRITE_SECURE_SETTINGS"
-        tools:ignore="ProtectedPermissions" />
 
-    <!-- Android 11+ : voice recognition service dikhne ke liye zaroori -->
+    <!-- Android 11+ : required to discover voice recognition service -->
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />
@@ -36,15 +31,14 @@
             </intent-filter>
         </activity>
 
-
-        <!-- No-accessibility fallback: select text in any app -> Chiku -->
+        <!-- No-accessibility fallback: select text in any app -> AI-Writer -->
         <activity
             android:name=".TranslateTextActivity"
             android:exported="true"
-            android:label="Chiku: Translate"
+            android:label="AI-Writer: Translate"
             android:taskAffinity=""
             android:excludeFromRecents="true"
-            android:theme="@style/Theme.Chiku.Translucent">
+            android:theme="@style/Theme.AIWriter.Translucent">
             <intent-filter>
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -55,10 +49,10 @@
         <activity
             android:name=".FormalTextActivity"
             android:exported="true"
-            android:label="Chiku: Formal English"
+            android:label="AI-Writer: Formal English"
             android:taskAffinity=""
             android:excludeFromRecents="true"
-            android:theme="@style/Theme.Chiku.Translucent">
+            android:theme="@style/Theme.AIWriter.Translucent">
             <intent-filter>
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -72,13 +66,13 @@
             android:foregroundServiceType="specialUse|microphone">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="floating_ai_typing_assistant" />
+                android:value="floating_ai_writing_and_translation_assistant" />
         </service>
 
         <service
             android:name=".ScreenReaderService"
             android:exported="true"
-            android:label="Chiku AI Reader"
+            android:label="AI-Writer Reader"
             android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
             <intent-filter>
                 <action android:name="android.accessibilityservice.AccessibilityService" />
