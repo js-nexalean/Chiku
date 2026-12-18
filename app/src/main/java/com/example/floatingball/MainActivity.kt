@@ -466,7 +466,7 @@ class MainActivity : AppCompatActivity() {
             }
         }.apply { setPadding(dp(12), dp(6), dp(12), dp(6)) })
         footer.addView(linksRow)
-        footer.addView(label("AI-Writer v3.4 • JS App Studio", 11f, cSub).apply {
+        footer.addView(label("AI-Writer v3.5 • JS App Studio", 11f, cSub).apply {
             gravity = Gravity.CENTER
             setPadding(0, dp(4), 0, 0)
         })

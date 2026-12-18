@@ -5,9 +5,11 @@ plugins {
 
 // AI key is baked into the app at build time:
 // 1) GitHub secret GEMINI_API_KEY (recommended), else 2) local app/gemini_key.txt
-val geminiKey: String = System.getenv("GEMINI_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }
+val geminiKeyRaw: String = System.getenv("GEMINI_API_KEY")?.trim()?.takeIf { it.isNotEmpty() }
     ?: file("gemini_key.txt").takeIf { it.exists() }?.readText()?.trim()
     ?: ""
+val geminiKeyEscaped: String = geminiKeyRaw.replace("\\", "\\\\").replace("\"", "\\\"")
+println("AI-Writer build check -> GEMINI_API_KEY loaded: ${geminiKeyRaw.isNotEmpty()} (length=${geminiKeyRaw.length})")
 
 android {
     namespace = "com.example.floatingball"
@@ -18,9 +20,9 @@ android {
         applicationId = "com.nexalean.chiku"
         minSdk = 26
         targetSdk = 35
-        versionCode = 8
-        versionName = "3.4"
-        buildConfigField("String", "GEMINI_API_KEY", "\"$geminiKey\"")
+        versionCode = 9
+        versionName = "3.5"
+        buildConfigField("String", "GEMINI_API_KEY", "\"$geminiKeyEscaped\"")
     }
 
     signingConfigs {

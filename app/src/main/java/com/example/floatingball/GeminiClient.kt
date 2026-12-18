@@ -8,34 +8,41 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 /**
- * Gemini client. The API key is injected at build time (BuildConfig) so users never enter it.
+ * Gemini client. The API key is baked into the app at build time (BuildConfig).
+ * Restores the original working model fallback order and exposes concise error details
+ * for troubleshooting.
  */
 object GeminiClient {
 
     private val MODELS = listOf(
-        "gemini-2.5-flash",
-        "gemini-flash-latest"
+        "gemini-3.5-flash-lite",
+        "gemini-3.8-flash",
+        "gemini-3.5-flash",
+        "gemini-flash-latest",
+        "gemini-2.5-flash"
     )
 
     /** Blocking call: run from a background thread. */
     fun generate(context: Context, prompt: String): String {
         val key = BuildConfig.GEMINI_API_KEY.trim()
-        if (key.isBlank()) throw IOException("AI service is currently unavailable. Please try again later.")
+        if (key.isBlank()) {
+            throw IOException("AI key is missing in this build. Check GEMINI_API_KEY secret and rebuild.")
+        }
 
         val prefs = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
-        val cached = prefs.getString("model_ok_v3", "").orEmpty()
+        val cached = prefs.getString("model_ok_v4", "").orEmpty()
         val models = (listOf(cached) + MODELS)
-            .filter { it.isNotBlank() && it in MODELS }
+            .filter { it.isNotBlank() }
             .distinct()
 
-        var lastError = "Could not generate a response right now. Please try again."
+        var lastError = "No model answered"
         for (model in models) {
             val body = JSONObject().put(
                 "contents", JSONArray().put(
                     JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))
                 )
             )
-            // Keep latency low on 2.5 flash by disabling extended thinking tokens
+            // Keep latency low on 2.5 models by disabling thinking tokens.
             if (model.contains("2.5")) {
                 body.put(
                     "generationConfig",
@@ -62,25 +69,25 @@ object GeminiClient {
                 if (code in 200..299) {
                     val text = extractText(response)
                     if (text.isNotBlank()) {
-                        prefs.edit().putString("model_ok_v3", model).apply()
+                        prefs.edit().putString("model_ok_v4", model).apply()
                         return text
                     }
-                    lastError = "No response was returned. Please try rephrasing the text."
+                    lastError = "$model: empty reply"
                     continue
                 }
 
-                if (code == 429) {
-                    lastError = "AI service is busy right now. Please try again in a moment."
-                    continue
+                val msg = errorMessage(response)
+                lastError = "$model ($code): $msg"
+                if (code == 400 && msg.contains("API key", ignoreCase = true)) {
+                    throw IOException("API key error ($code): $msg")
                 }
-                if (code == 400 && errorMessage(response).contains("API key", ignoreCase = true)) {
-                    throw IOException("AI service is currently unavailable. Please try again later.")
+                if (code == 403 && msg.contains("API key", ignoreCase = true)) {
+                    throw IOException("API key rejected ($code): $msg")
                 }
-                lastError = "Could not complete request right now. Please try again."
             } catch (e: java.net.UnknownHostException) {
                 throw IOException("No internet connection.")
             } catch (e: java.net.SocketTimeoutException) {
-                lastError = "Request timed out. Please try again."
+                lastError = "$model: timed out"
             } finally {
                 conn?.disconnect()
             }
